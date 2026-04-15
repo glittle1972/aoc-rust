@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use fancy_regex::Regex;
 
 enum SubIp7NetKind { Normal, Hypernet }
@@ -19,6 +21,19 @@ impl SubIp7Net {
             true
         } else {
             false
+        }
+    }
+
+    pub fn get_abas(&self, abas: &mut HashSet<String>) {
+        static ABA: &str = r"([a-z])([a-z])(\1)";
+        let re_aba = Regex::new(ABA).unwrap();
+        // Assume there's no errors as we've designed the regex,
+        // and we're relatively confident of the input, so unwrap()
+        // the `Result`
+        let mut start = 0;
+        while let Some(res) = re_aba.find_from_pos(&self.subseq, start).unwrap() {
+            abas.insert(String::from(res.as_str()));
+            start = res.start() + 1;
         }
     }
 }
@@ -88,5 +103,39 @@ impl Ip7Address {
             println!("{} does not support TLS", &self.original);
             false
         }
+    }
+
+    fn aba_to_bab(abas: &mut HashSet<String>) {
+        let mut tmp = vec![];
+        for s in abas.iter() {
+            let a = s.chars().nth(0).unwrap();
+            let b = s.chars().nth(1).unwrap();
+            let mut new = String::new();
+            new.push(b);
+            new.push(a);
+            new.push(b);
+            tmp.push(new);
+        }
+        abas.clear();
+        for s in tmp {
+            abas.insert(s);
+        }
+    }
+
+    pub fn supports_ssl(&self) -> bool {
+        let mut super_abas = HashSet::new();
+        let mut hyper_abas = HashSet::new();
+
+        for sub in &self.subnets {
+            match sub.kind {
+                SubIp7NetKind::Normal => sub.get_abas(&mut super_abas),
+                SubIp7NetKind::Hypernet => sub.get_abas(&mut hyper_abas)
+            }
+        }
+        Ip7Address::aba_to_bab(&mut hyper_abas);
+
+        // If super_abas and hyper_abas have any common elements then we
+        // support SSL.
+        super_abas.intersection(&hyper_abas).count() > 0
     }
 }
